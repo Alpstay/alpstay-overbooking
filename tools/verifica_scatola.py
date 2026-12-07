@@ -14,6 +14,9 @@ import base64, json, re, sys
 
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 GIORNO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# Una data o un istante in forma ISO, con o senza ora e fuso. Serve al controllo dei dati in
+# chiaro: vedi il commento al punto 2.
+DATA_ISO = re.compile(r"^\d{4}-\d{2}-\d{2}([t ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(z|[+-]\d{2}:?\d{2})?)?$")
 
 percorso = sys.argv[1]
 ospiti_p = sys.argv[2] if len(sys.argv) > 2 else ""
@@ -113,6 +116,18 @@ for r in righe:
               "document_number", "order_customer_email"):
         for v in testi(r.get(k)):
             v = v.strip().lower()
+            # `identity_document` non è una stringa: è un oggetto con `id`, `type`, `number`,
+            # `issuePlace` e `expirationDate`, e `testi()` lo appiattisce tutto. La data di
+            # scadenza del documento è una data ISO, e lo scatto è pieno di date ISO legittime
+            # (`capienza[0]`, `arrival`, `departure`, `createdAt`): la collisione è certa appena
+            # un documento scade dentro la finestra, e non prova nulla, perché quelle date non
+            # vengono dall'ospite. Il 7 dicembre 2026 una scadenza ha bloccato la pubblicazione
+            # per 84 occorrenze che erano tutte giorni di capienza, arrivi e partenze. Le date
+            # si escludono: una data non identifica nessuno, e tenerla rende il controllo
+            # strutturalmente impossibile da superare. Numeri di documento, email, telefoni,
+            # partite IVA e nomi restano controllati.
+            if DATA_ISO.match(v):
+                continue
             if len(v) >= 6:
                 parole.add(v)
 basso = testo.lower()

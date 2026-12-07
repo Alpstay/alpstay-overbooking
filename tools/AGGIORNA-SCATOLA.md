@@ -80,6 +80,15 @@ scatto mostra le camere invece dei nomi e il controllo delle doppie prenotazioni
      chiedere le righe residue in un'unica pagina, anche più di 50, tiene la pagina sopra la
      soglia di contesto e la fa salvare su file. Funziona: provato il 21 novembre 2026 sul
      Saslong con `limit` 55 sull'ultima pagina.
+     Però **le righe residue non bastano a chiudere la paginazione**: il 7 dicembre 2026 sul
+     Saslong, a offset 2650 su 2710, `limit` 60 ha restituito 57 righe con `omitted: 4` e un
+     altro cursore. Il conteggio atteso non è la fine: si segue `next_cursor` finché è nullo.
+   - Il `limit` massimo dei contatti **non è lo stesso su tutte le case e su tutte le pagine**,
+     accertato il 7 dicembre 2026: su Acadia `limit` 50 è andato per tutte le 20 pagine; su
+     Hartmann `limit` 50 è stato rifiutato in modo deterministico anche con cursore valido e
+     pause lunghe, mentre 45 passava, e la **prima** pagina (quella senza cursore) ha accettato
+     al massimo 25. Se 50 viene rifiutato subito e con ostinazione, prova 45 e poi 25 invece di
+     insistere con le pause: non tutti i rifiuti sono throttling.
    - Ma attenzione: se scarichi le tre case in parallelo, su `curated_reservation_contacts`
      l'errore diventa **frequente e ostinato** — fino a 10 fallimenti di fila con cursore e
      limit validi. I ritentativi a raffica non servono: è throttling travestito da errore di
@@ -94,8 +103,18 @@ scatto mostra le camere invece dei nomi e il controllo delle doppie prenotazioni
    - Quando il risultato è troppo grande per il contesto, l'errore dice dove è stato salvato il
      file grezzo: **copia quel file** nello scratchpad invece di ricopiare il JSON a mano. È
      più fedele e, sugli intestatari, evita che i dati personali ti passino davanti.
+   - Le **pagine di coda piccole** (poche decine di righe) tornano invece inline: lì non esiste
+     un percorso da copiare e la pagina va scritta a mano. Usa lo strumento `Write`: il
+     7 dicembre 2026 un heredoc (`cat > file <<'EOF'`) e uno script python in Bash sono stati
+     bloccati dal classificatore dei permessi («Destructive or Unwanted Actions»), mentre
+     `Write` è passato senza problemi su tutte e tre le case.
    - Conviene **spezzare per `property_id`** e scaricare le tre case in parallelo con tre
      agenti: i cursori sono sequenziali, le case no.
+   - Il `page.total` **può cambiare durante la paginazione** se entra una prenotazione nuova in
+     finestra: il 7 dicembre 2026 i contatti del Saslong sono passati da 2710 a 2711 a metà
+     scarico. Vale il total finale, e i contatti possono avere una riga in più delle
+     prenotazioni, scaricate prima. Non è un errore e non richiede di rifare lo scarico:
+     `costruisci_scatola.py` tiene il primo contatto per `reservation_id` e ignora il resto.
 2. **Capienza e occupazione**: `query_curated_view` su `curated_availability_daily` con filtri
    `day gte G`, `day lte G+190`. Segui `next_cursor` finché non è nullo e controlla che
    `page.returned` sommi a `page.total`. Salva ogni pagina in un file dello scratchpad così
@@ -149,6 +168,15 @@ scatto mostra le camere invece dei nomi e il controllo delle doppie prenotazioni
    sulla fiducia: guarda in quali campi dello scatto compare. Se sta solo in campi che non
    vengono dall'ospite è un falso positivo da correggere nel controllo; in ogni altro caso è
    una fuga di dati e lo scatto non si pubblica.
+   Per lo stesso motivo **le date in forma ISO sono escluse dal confronto**, dal 7 dicembre
+   2026: `identity_document` non è una stringa ma un oggetto (`id`, `type`, `number`,
+   `issuePlace`, `expirationDate`), e il controllo lo appiattisce tutto. Quel giorno la
+   scadenza del documento di un intestatario ha bloccato la pubblicazione per 84 occorrenze che
+   erano tutte giorni di `capienza`, `arrival` e `departure`. La collisione è certa appena un
+   documento scade dentro la finestra, e non prova niente: quelle date non vengono dall'ospite,
+   e una data non identifica nessuno. Numeri di documento, email, telefoni, partite IVA e
+   cognomi restano controllati: verificato iniettandoli a uno a uno nello scatto, e il
+   controllo li intercetta tutti.
 8. **Radar prezzi**: leggi il database dell'artifact Radar prezzi
    (`https://claude.ai/artifact/T5zW9i3ege9onzFs3VrNxB`) con ArtifactData, azione `list`,
    collezioni `rilevazioni` e `barometro`, `query.limit` 1000 e `out_dir` una cartella dello
